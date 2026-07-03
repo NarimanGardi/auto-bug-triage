@@ -1,0 +1,41 @@
+name: Sentry Fleet Scan
+
+# Routine 1: Sentry -> GitHub issue sync.
+# Reads .github/fleet-config.yml and runs .github/scripts/sentry_scan.py.
+
+on:
+  schedule:
+    - cron: '15 * * * *'    # hourly at :15 (avoids busy :00 GHA cron lag)
+  workflow_dispatch:         # manual run button on the Actions tab
+
+permissions:
+  issues: write
+  contents: read
+
+concurrency:
+  group: sentry-fleet-scan
+  cancel-in-progress: false  # queue if a previous run is still going
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: pip install --quiet pyyaml
+
+      - name: Run Sentry -> GitHub sync
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.FLEET_GH_PAT }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: python .github/scripts/sentry_scan.py

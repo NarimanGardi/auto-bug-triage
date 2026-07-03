@@ -1,0 +1,50 @@
+# Example fleet config for the Sentry -> GitHub issue sync.
+#
+# Copy this to .github/fleet-config.yml and edit it -- that path is what
+# .github/scripts/sentry_scan.py reads (CONFIG_PATH). Adding or removing a
+# service is a config edit here, no code change.
+#
+# `sentry_project` is the project SLUG, visible in the Sentry URL:
+#   https://<your-org>.sentry.io/insights/projects/<SLUG>/
+#
+# `extra_labels` are appended to `defaults.base_labels` on issues created
+# from that project -- useful for telling apart services that share one
+# codebase (api vs worker vs mqtt).
+
+sentry_org: your-org
+
+defaults:
+  min_event_count: 5         # ignore errors that fired fewer times (lifetime)
+  min_users_affected: 1      # ignore errors with no associated user
+  base_labels: [auto-bug, sentry]
+  assignees: []              # leave empty: Copilot is assigned by the
+                             # sentry-assign-copilot workflow (GraphQL), not here.
+                             # The REST issue-create endpoint silently drops bot
+                             # assignees, so setting "Copilot" here does nothing.
+
+# Per-project threshold overrides
+# --------------------------------
+# Any project may override `min_event_count` and/or `min_users_affected`.
+# The right threshold is a property of what the service does, not a global
+# constant -- the two overrides below earned their keep in production.
+projects:
+  - name: api
+    sentry_project: api-project
+    extra_labels: [service:api]
+
+  - name: worker
+    sentry_project: worker-project
+    extra_labels: [service:worker]
+    min_users_affected: 0      # a queue worker's errors have no user attached;
+                               # requiring one would filter out every single one
+
+  - name: mqtt
+    sentry_project: mqtt-project
+    extra_labels: [service:mqtt]
+    min_users_affected: 0      # an MQTT ingester is machine-to-machine, no human user
+
+  - name: admin
+    sentry_project: admin-project
+    extra_labels: [service:admin]
+    min_event_count: 2         # low-traffic but high-stakes (refunds, billing edits):
+                               # catch a bug here before it reaches the default 5
