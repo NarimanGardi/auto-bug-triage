@@ -1,0 +1,52 @@
+name: Assign Copilot to Sentry Issues
+
+# Routine 1 v2: when an `auto-bug` issue is opened or labeled,
+# automatically assign Copilot Coding Agent so it kicks off a draft PR.
+#
+# Trigger logic:
+# - `opened`  : fires when sentry-fleet-scan creates a new issue with auto-bug
+# - `labeled` : fires if you (or a workflow) later add auto-bug to an existing
+#               issue, so retroactive triage works the same way.
+# The job-level `if:` filters to only auto-bug issues; other labels are ignored.
+
+on:
+  issues:
+    types: [opened, labeled]
+
+permissions:
+  issues: write
+  contents: read   # required for actions/checkout to read the repo
+
+# One workflow run per issue at a time. If `opened` and `labeled` fire
+# back-to-back for the same issue (race), the second cancels the first.
+# The script is idempotent so the survivor produces the right result.
+concurrency:
+  group: assign-copilot-${{ github.event.issue.number }}
+  cancel-in-progress: true
+
+jobs:
+  assign:
+    if: contains(github.event.issue.labels.*.name, 'auto-bug')
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Assign Copilot
+        env:
+          # Use the fleet PAT (not the built-in GITHUB_TOKEN) for two reasons:
+          # 1. The built-in token's permission to assign Copilot bot is org-policy
+          #    dependent and unreliable; PATs we know work.
+          # 2. Consistency: the issue was created by FLEET_GH_PAT in the scan
+          #    workflow, so the response uses the same identity.
+          GITHUB_TOKEN: ${{ secrets.FLEET_GH_PAT }}
+          ISSUE_NODE_ID: ${{ github.event.issue.node_id }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: python .github/scripts/assign_copilot.py

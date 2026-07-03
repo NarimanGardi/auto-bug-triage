@@ -1,0 +1,74 @@
+name: Copilot Setup Steps
+
+# Pre-firewall environment setup for GitHub Copilot's coding agent.
+#
+# THE GOTCHA (this is the whole reason this file exists):
+# Copilot's sandbox enables an outbound network firewall BEFORE the agent
+# starts working. Anything the agent needs from the network -- Composer
+# packages, npm packages, private registries -- must be installed here,
+# because this job runs while the network is still open. Skip it and the
+# agent spends its time losing a fight with a blocked firewall instead of
+# fixing your bug (a ~5-minute task once took us 16).
+#
+# Copilot looks for a job named EXACTLY `copilot-setup-steps`. Rename it and
+# this optimization silently disables itself -- no error, just slow again.
+# The job name is the API.
+#
+# The steps below are a worked example for a PHP (Laravel) + npm stack.
+# SWAP THEM FOR YOUR STACK: the point is "warm every dependency the agent
+# will need before the firewall comes up," not these specific tools.
+#
+# Reference: https://docs.github.com/en/copilot/customizing-copilot/customizing-the-development-environment-for-copilot-coding-agent
+
+on:
+  workflow_dispatch:   # Copilot triggers this internally; manual button is a bonus
+
+permissions:
+  contents: read
+
+jobs:
+  copilot-setup-steps:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # ----- PHP / Composer (replace with your language's toolchain) -----
+
+      - name: Setup PHP 8.3
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mbstring, xml, ctype, iconv, intl, pdo_mysql, bcmath, gd, redis, soap
+          coverage: none
+          tools: composer:v2
+
+      - name: Get Composer cache directory
+        id: composer-cache
+        run: echo "dir=$(composer config cache-files-dir)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Composer downloads
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.composer-cache.outputs.dir }}
+          key: ${{ runner.os }}-composer-${{ hashFiles('**/composer.lock') }}
+          restore-keys: ${{ runner.os }}-composer-
+
+      - name: Copy .env (post-install scripts may need it)
+        run: cp -n .env.example .env || true
+
+      - name: composer install
+        run: composer install --no-interaction --prefer-dist --optimize-autoloader
+
+      # ----- Node / npm (replace or drop if your project has no JS build) -----
+
+      - name: Setup Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: npm ci
+        run: npm ci
