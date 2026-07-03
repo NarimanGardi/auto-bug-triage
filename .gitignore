@@ -1,0 +1,9 @@
+# The real fleet config is per-consumer and may name private projects.
+# Only fleet-config.example.yml belongs in git.
+.github/fleet-config.yml
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
